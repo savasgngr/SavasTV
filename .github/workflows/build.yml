@@ -1,16 +1,13 @@
 name: SavasTV APK
-
 on:
   workflow_dispatch:
   push:
     branches: [main]
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -18,88 +15,48 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-
       - name: Create Android project
         run: |
           mkdir -p app/src/main/java/com/savas/tv
-
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
+          cat > settings.gradle <<'END'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
           rootProject.name = 'SavasTV'
           include ':app'
-          EOF
-
-          cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.5.2'
-          }
+          END
+          cat > app/build.gradle <<'END'
+          plugins { id 'com.android.application' version '8.5.2' }
           android {
-              namespace 'com.savas.tv'
-              compileSdk 34
-              defaultConfig {
-                  applicationId 'com.savas.tv'
-                  minSdk 21
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
-              }
+            namespace 'com.savas.tv'
+            compileSdk 34
+            defaultConfig { applicationId 'com.savas.tv'; minSdk 21; targetSdk 34; versionCode 2; versionName '2.0' }
           }
           dependencies {
-              implementation 'androidx.media3:media3-exoplayer:1.4.1'
-              implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
-              implementation 'androidx.media3:media3-ui:1.4.1'
+            implementation 'androidx.media3:media3-exoplayer:1.4.1'
+            implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
+            implementation 'androidx.media3:media3-ui:1.4.1'
           }
-          EOF
-
+          END
           echo 'android.useAndroidX=true' > gradle.properties
-
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          cat > app/src/main/AndroidManifest.xml <<'END'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-feature android:name="android.software.leanback" android:required="false"/>
-              <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-              <application
-                  android:label="Savas TV"
-                  android:theme="@android:style/Theme.Material.NoActionBar"
-                  android:usesCleartextTraffic="true">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:screenOrientation="landscape">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-              </application>
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-feature android:name="android.software.leanback" android:required="false"/>
+            <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+            <application android:label="Savas TV" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true">
+              <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
           </manifest>
-          EOF
-
-          cat > app/src/main/java/com/savas/tv/MainActivity.java <<'EOF'
+          END
+          cat > app/src/main/java/com/savas/tv/MainActivity.java <<'END'
           package com.savas.tv;
-
           import android.app.*;
           import android.os.*;
-          import android.content.*;
           import android.graphics.Color;
-          import android.net.Uri;
+          import android.graphics.drawable.GradientDrawable;
           import android.view.*;
           import android.widget.*;
           import androidx.media3.common.*;
@@ -109,292 +66,58 @@ jobs:
           import java.io.*;
           import java.util.*;
           import org.json.*;
-
           public class MainActivity extends Activity {
-              ExoPlayer player;
-              PlayerView video;
-              LinearLayout menu;
-              LinearLayout root;
-              TextView status;
-              Handler handler = new Handler();
-              ArrayList<String[]> channels = new ArrayList<>();
-              HashSet<String> favorites = new HashSet<>();
-              String currentUrl = "";
-              boolean favoriteMode = false;
-              boolean fullscreen = false;
-              int retries = 0;
-
-              @Override
-              public void onCreate(Bundle state) {
-                  super.onCreate(state);
-                  getWindow().addFlags(128);
-                  root = new LinearLayout(this);
-                  root.setOrientation(0);
-                  root.setBackgroundColor(Color.rgb(12,18,30));
-
-                  ScrollView scroll = new ScrollView(this);
-                  menu = new LinearLayout(this);
-                  menu.setOrientation(1);
-                  menu.setPadding(12,12,12,12);
-                  scroll.addView(menu);
-                  root.addView(scroll,
-                      new LinearLayout.LayoutParams(0,-1,1));
-
-                  LinearLayout right = new LinearLayout(this);
-                  right.setOrientation(1);
-                  root.addView(right,
-                      new LinearLayout.LayoutParams(0,-1,3));
-
-                  status = new TextView(this);
-                  status.setText("SAVAŞ TV - Kanal seçiniz");
-                  status.setTextColor(Color.WHITE);
-                  status.setTextSize(20);
-                  status.setPadding(15,10,10,10);
-                  right.addView(status);
-
-                  video = new PlayerView(this);
-                  player = new ExoPlayer.Builder(this).build();
-                  video.setPlayer(player);
-                  right.addView(video,
-                      new LinearLayout.LayoutParams(-1,0,1));
-
-                  player.addListener(new Player.Listener() {
-                      @Override
-                      public void onPlayerError(PlaybackException error) {
-                          String failedUrl = currentUrl;
-                          if (retries++ < 5) {
-                              status.setText("Yeniden bağlanılıyor...");
-                              handler.postDelayed(() -> {
-                                  if (player != null &&
-                                      failedUrl.equals(currentUrl)) {
-                                      player.prepare();
-                                      player.play();
-                                  }
-                              },5000);
-                          } else {
-                              status.setText("Yayın açılamadı. Başka kaynak deneyin.");
-                          }
-                      }
-                      @Override
-                      public void onPlaybackStateChanged(int state) {
-                          if (state == Player.STATE_READY) {
-                              retries = 0;
-                              status.setText("SAVAŞ TV - Canlı yayın");
-                          }
-                      }
-                  });
-
-                  Button full = new Button(this);
-                  full.setText("Tam ekran / Normal ekran");
-                  full.setOnClickListener(v -> {
-                      fullscreen = !fullscreen;
-                      scroll.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
-                      status.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
-                  });
-                  right.addView(full);
-
-                  setContentView(root);
-                  load();
-                  render();
-              }
-
-              void button(String text, Runnable action) {
-                  Button b = new Button(this);
-                  b.setText(text);
-                  b.setAllCaps(false);
-                  b.setTextColor(Color.WHITE);
-                  b.setFocusable(true);
-                  b.setOnFocusChangeListener((v,f) ->
-                      b.setBackgroundColor(f ? 0xff2563eb : 0xff202d40));
-                  b.setBackgroundColor(0xff202d40);
-                  LinearLayout.LayoutParams p =
-                      new LinearLayout.LayoutParams(-1,-2);
-                  p.setMargins(0,3,0,3);
-                  menu.addView(b,p);
-                  b.setOnClickListener(v -> action.run());
-              }
-
-              void render() {
-                  menu.removeAllViews();
-                  button("SAVAŞ TV", () -> {
-                      favoriteMode = false;
-                      render();
-                  });
-                  button("IPTV listesi ekle", () -> input(true));
-                  button("Yayın adresi ekle", () -> input(false));
-                  button(favoriteMode ? "Tüm kanallar" : "Favoriler", () -> {
-                      favoriteMode = !favoriteMode;
-                      render();
-                  });
-                  button("Favoriye ekle / çıkar", () -> {
-                      if (!currentUrl.isEmpty()) {
-                          if (!favorites.add(currentUrl))
-                              favorites.remove(currentUrl);
-                          save();
-                          render();
-                      }
-                  });
-
-                  for (String[] c : channels) {
-                      if (!favoriteMode || favorites.contains(c[1])) {
-                          button((favorites.contains(c[1]) ? "★ " : "") + c[0],
-                              () -> play(c[0],c[1]));
-                      }
-                  }
-
-                  if (!favoriteMode) {
-                      button("TRT 1 - Resmi site", () ->
-                          website("https://www.trt1.com.tr/canli-izle"));
-                      button("ATV - Resmi site", () ->
-                          website("https://www.atv.com.tr/canli-yayin"));
-                      button("Kanal D - Resmi site", () ->
-                          website("https://www.kanald.com.tr/canli-yayin"));
-                      button("Show TV - Resmi site", () ->
-                          website("https://www.showtv.com.tr/canli-yayin"));
-                      button("Star TV - Resmi site", () ->
-                          website("https://www.startv.com.tr/canli-yayin"));
-                      button("NOW - Resmi site", () ->
-                          website("https://www.nowtv.com.tr/canli-yayin"));
-                      button("TV8 - Resmi site", () ->
-                          website("https://www.tv8.com.tr/canli-yayin"));
-                  }
-              }
-
-              void website(String url) {
-                  player.pause();
-                  try {
-                      startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
-                  } catch(Exception e) {
-                      status.setText("TV tarayıcısı bulunamadı.");
-                  }
-              }
-
-              void play(String name,String url) {
-                  currentUrl = url;
-                  retries = 0;
-                  status.setText(name);
-                  player.setMediaItem(MediaItem.fromUri(url));
-                  player.prepare();
-                  player.play();
-              }
-
-              void input(boolean playlist) {
-                  EditText field = new EditText(this);
-                  field.setSingleLine(true);
-                  field.setHint("https://...");
-                  new AlertDialog.Builder(this)
-                      .setTitle(playlist ? "M3U liste adresi" : "Yayın adresi")
-                      .setView(field)
-                      .setNegativeButton("İptal",null)
-                      .setPositiveButton("Ekle",(d,w) -> {
-                          String url = field.getText().toString().trim();
-                          if (!url.startsWith("http://") &&
-                              !url.startsWith("https://")) {
-                              status.setText("Geçerli adres giriniz.");
-                              return;
-                          }
-                          if (playlist) importList(url);
-                          else {
-                              channels.add(new String[]{"Kanal "+(channels.size()+1),url});
-                              save();
-                              render();
-                              play("Canlı yayın",url);
-                          }
-                      }).show();
-              }
-
-              void importList(String address) {
-                  status.setText("Liste yükleniyor...");
-                  new Thread(() -> {
-                      ArrayList<String[]> result = new ArrayList<>();
-                      try {
-                          URL base = new URL(address);
-                          URLConnection connection = base.openConnection();
-                          connection.setConnectTimeout(15000);
-                          connection.setReadTimeout(15000);
-                          try (BufferedReader reader = new BufferedReader(
-                              new InputStreamReader(connection.getInputStream(),"UTF-8"))) {
-                              String line;
-                              String name = "Kanal";
-                              while ((line = reader.readLine()) != null &&
-                                  result.size() < 5000) {
-                                  line = line.trim();
-                                  if (line.startsWith("#EXTINF")) {
-                                      name = line.substring(line.lastIndexOf(',')+1);
-                                  } else if (!line.isEmpty() &&
-                                      !line.startsWith("#")) {
-                                      URL u = new URL(base,line);
-                                      if (u.getProtocol().equals("http") ||
-                                          u.getProtocol().equals("https")) {
-                                          result.add(new String[]{name,u.toString()});
-                                      }
-                                  }
-                              }
-                          }
-                          runOnUiThread(() -> {
-                              channels.addAll(result);
-                              save();
-                              render();
-                              status.setText(result.size()+" kanal eklendi");
-                          });
-                      } catch(Exception e) {
-                          runOnUiThread(() ->
-                              status.setText("Liste yüklenemedi."));
-                      }
-                  }).start();
-              }
-
-              void save() {
-                  JSONArray array = new JSONArray();
-                  for (String[] c : channels) {
-                      JSONArray item = new JSONArray();
-                      item.put(c[0]);
-                      item.put(c[1]);
-                      array.put(item);
-                  }
-                  getPreferences(0).edit()
-                      .putString("channels",array.toString())
-                      .putStringSet("favorites",new HashSet<>(favorites))
-                      .apply();
-              }
-
-              void load() {
-                  try {
-                      JSONArray array = new JSONArray(
-                          getPreferences(0).getString("channels","[]"));
-                      for (int i=0;i<array.length();i++) {
-                          JSONArray c = array.getJSONArray(i);
-                          channels.add(new String[]{c.getString(0),c.getString(1)});
-                      }
-                      favorites.addAll(getPreferences(0)
-                          .getStringSet("favorites",new HashSet<>()));
-                  } catch(Exception ignored) {}
-              }
-
-              @Override
-              protected void onStop() {
-                  super.onStop();
-                  if (player != null) player.pause();
-              }
-
-              @Override
-              protected void onDestroy() {
-                  handler.removeCallbacksAndMessages(null);
-                  if (player != null) {
-                      player.release();
-                      player = null;
-                  }
-                  super.onDestroy();
-              }
+            final String SOURCE="https://iptv-org.github.io/iptv/countries/tr.m3u";
+            ArrayList<String[]> channels=new ArrayList<>(), custom=new ArrayList<>(), visible=new ArrayList<>();
+            Set<String> favorites=new HashSet<>();
+            Handler handler=new Handler(); ExoPlayer player; PlayerView video;
+            LinearLayout sidebar, list, header, controls; TextView status, count; ScrollView scroll;
+            String current="", name="", query="", category=""; boolean fav=false, full=false, active=true, loading=false; int retries=0;
+            int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+            GradientDrawable bg(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(7));return d;}
+            TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(Color.WHITE);t.setPadding(dp(8),dp(5),dp(8),dp(5));return t;}
+            Button button(LinearLayout parent,String s,Runnable action){Button b=new Button(this);b.setText(s);b.setTextSize(13);b.setAllCaps(false);b.setTextColor(Color.WHITE);b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setFocusable(true);b.setBackground(bg(0xff1c2d43));b.setOnFocusChangeListener((v,f)->b.setBackground(bg(f?0xff087eae:0xff1c2d43)));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(dp(3),dp(2),dp(3),dp(2));if(parent.getOrientation()==0){p.width=0;p.weight=1;}parent.addView(b,p);b.setOnClickListener(v->action.run());return b;}
+            LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+            void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
+            @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(128);immersive();
+              LinearLayout root=new LinearLayout(this);root.setBackgroundColor(0xff080f1c);root.setPadding(dp(8),dp(8),dp(8),dp(8));
+              sidebar=vertical();root.addView(sidebar,new LinearLayout.LayoutParams(0,-1,2));
+              TextView brand=text("SAVAŞ TV",22);brand.setTextColor(0xff38bdf8);sidebar.addView(brand);
+              LinearLayout tabs=new LinearLayout(this);sidebar.addView(tabs);button(tabs,"Kanallar",()->{fav=false;query="";category="";render();});button(tabs,"★ Favori",()->{fav=true;render();});
+              LinearLayout tools=new LinearLayout(this);sidebar.addView(tools);button(tools,"Ara",()->search());button(tools,"Kategori",()->categories());button(tools,"⋮",()->settings());
+              count=text("Kanallar",12);sidebar.addView(count);scroll=new ScrollView(this);list=vertical();scroll.addView(list);sidebar.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+              LinearLayout right=vertical();root.addView(right,new LinearLayout.LayoutParams(0,-1,5));header=vertical();status=text("CANLI TV • Kanal seçiniz",18);header.addView(status);right.addView(header);
+              video=new PlayerView(this);player=new ExoPlayer.Builder(this).build();video.setPlayer(player);right.addView(video,new LinearLayout.LayoutParams(-1,0,1));
+              controls=new LinearLayout(this);right.addView(controls);button(controls,"◀ Kanal",()->next(-1));button(controls,"Kanal ▶",()->next(1));button(controls,"★ Favori",()->toggleFavorite());button(controls,"Tam ekran",()->toggleFull());
+              player.addListener(new Player.Listener(){public void onPlayerError(PlaybackException e){String failed=current;status.setText(name+" • Bağlantı hatası");if(retries++<4)handler.postDelayed(()->{if(active&&player!=null&&failed.equals(current)){player.prepare();player.play();}},4000);}public void onPlaybackStateChanged(int s){if(s==Player.STATE_READY){retries=0;status.setText("● CANLI  |  "+name);}else if(s==Player.STATE_BUFFERING)status.setText(name+" • Yükleniyor...");}});
+              setContentView(root);load();render();refresh(SOURCE,false);
+            }
+            void render(){list.removeAllViews();visible.clear();Set<String> seen=new HashSet<>();ArrayList<String[]> all=new ArrayList<>(channels);all.addAll(custom);for(String[] c:all){if(!seen.add(c[1]))continue;if(fav&&!favorites.contains(c[1]))continue;if(!category.isEmpty()&&!category.equals(c[2]))continue;if(!c[0].toLowerCase(new Locale("tr")).contains(query.toLowerCase(new Locale("tr"))))continue;visible.add(c);Button b=button(list,(favorites.contains(c[1])?"★ ":"")+c[0],()->play(c));b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);if(c[1].equals(current))b.setTextColor(0xff38bdf8);}count.setText(visible.size()+" kanal"+(loading?" • Güncelleniyor":""));}
+            void play(String[] c){handler.removeCallbacksAndMessages(null);name=c[0];current=c[1];retries=0;status.setText(name+" • Açılıyor");player.setMediaItem(MediaItem.fromUri(current));player.prepare();player.play();}
+            void next(int d){if(visible.isEmpty())return;int i=-1;for(int k=0;k<visible.size();k++)if(visible.get(k)[1].equals(current)){i=k;break;}play(visible.get((i<0?0:(i+d+visible.size())%visible.size())));}
+            void toggleFavorite(){if(current.isEmpty())return;if(!favorites.add(current))favorites.remove(current);save();render();}
+            void toggleFull(){full=!full;sidebar.setVisibility(full?View.GONE:View.VISIBLE);header.setVisibility(full?View.GONE:View.VISIBLE);controls.setVisibility(full?View.GONE:View.VISIBLE);video.setUseController(!full);immersive();}
+            @Override public void onBackPressed(){if(full)toggleFull();else super.onBackPressed();}
+            @Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getAction()==KeyEvent.ACTION_DOWN){if(e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_UP){next(1);return true;}if(e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_DOWN){next(-1);return true;}if(full&&e.getKeyCode()==KeyEvent.KEYCODE_DPAD_CENTER){toggleFull();return true;}}return super.dispatchKeyEvent(e);}
+            void search(){EditText e=new EditText(this);e.setSingleLine();e.setText(query);new AlertDialog.Builder(this).setTitle("Kanal ara").setView(e).setPositiveButton("Ara",(d,w)->{query=e.getText().toString();render();}).setNeutralButton("Temizle",(d,w)->{query="";render();}).setNegativeButton("İptal",null).show();}
+            void categories(){TreeSet<String> set=new TreeSet<>();for(String[] c:channels)set.add(c[2]);for(String[] c:custom)set.add(c[2]);ArrayList<String> items=new ArrayList<>();items.add("Tümü");items.addAll(set);new AlertDialog.Builder(this).setTitle("Kategori").setItems(items.toArray(new String[0]),(d,w)->{category=w==0?"":items.get(w);render();}).show();}
+            void settings(){new AlertDialog.Builder(this).setTitle("Savaş TV 2.0").setItems(new String[]{"Türkiye listesini güncelle","IPTV listesi ekle","Yayın adresi ekle"},(d,w)->{if(w==0)refresh(SOURCE,false);else input(w==1);}).show();}
+            void input(boolean playlist){EditText e=new EditText(this);e.setSingleLine();e.setHint("https://...");new AlertDialog.Builder(this).setTitle(playlist?"M3U liste adresi":"Yayın adresi").setView(e).setPositiveButton("Ekle",(d,w)->{String u=e.getText().toString().trim();if(!u.startsWith("https://")&&!u.startsWith("http://"))return;if(playlist)refresh(u,true);else{String[] c={"Özel kanal "+(custom.size()+1),u,"Özel"};custom.add(c);save();render();play(c);}}).setNegativeButton("İptal",null).show();}
+            String attr(String line,String key){java.util.regex.Matcher m=java.util.regex.Pattern.compile(key+"=\"([^\"]*)\"").matcher(line);return m.find()?m.group(1):"";}
+            void refresh(String address,boolean extra){if(loading)return;loading=true;count.setText("Liste yükleniyor...");new Thread(()->{ArrayList<String[]> result=new ArrayList<>();try{URL base=new URL(address);URLConnection conn=base.openConnection();conn.setConnectTimeout(15000);conn.setReadTimeout(15000);try(BufferedReader r=new BufferedReader(new InputStreamReader(conn.getInputStream(),"UTF-8"))){String line,n="",g="Diğer";while((line=r.readLine())!=null&&result.size()<5000){line=line.trim();if(line.startsWith("#EXTINF")){n=line.substring(line.lastIndexOf(',')+1);g=attr(line,"group-title");if(g.isEmpty())g="Diğer";}else if(!line.isEmpty()&&!line.startsWith("#")&&!n.isEmpty()){URL u=new URL(base,line);if(u.getProtocol().equals("http")||u.getProtocol().equals("https"))result.add(new String[]{n,u.toString(),g});n="";}}}if(result.isEmpty())throw new IOException("Empty list");runOnUiThread(()->{if(isDestroyed())return;loading=false;if(extra)custom.addAll(result);else{channels.clear();channels.addAll(result);}save();render();});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;loading=false;render();Toast.makeText(this,"Liste güncellenemedi. Kayıtlı kanallar korunuyor.",Toast.LENGTH_LONG).show();});}}).start();}
+            JSONArray encode(ArrayList<String[]> a){JSONArray out=new JSONArray();for(String[] c:a){JSONArray row=new JSONArray();for(String x:c)row.put(x);out.put(row);}return out;}
+            void decode(String raw,ArrayList<String[]> a)throws Exception{JSONArray arr=new JSONArray(raw);for(int i=0;i<arr.length();i++){JSONArray c=arr.getJSONArray(i);a.add(new String[]{c.getString(0),c.getString(1),c.optString(2,"Diğer")});}}
+            void save(){getPreferences(0).edit().putString("v2channels",encode(channels).toString()).putString("custom",encode(custom).toString()).putStringSet("favorites",new HashSet<>(favorites)).apply();}
+            void load(){try{decode(getPreferences(0).getString("v2channels","[]"),channels);decode(getPreferences(0).getString("custom",getPreferences(0).getString("channels","[]")),custom);favorites.addAll(getPreferences(0).getStringSet("favorites",new HashSet<>()));}catch(Exception ignored){}}
+            @Override protected void onStart(){super.onStart();active=true;}
+            @Override protected void onStop(){super.onStop();active=false;handler.removeCallbacksAndMessages(null);if(player!=null)player.pause();}
+            @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(player!=null){player.release();player=null;}super.onDestroy();}
           }
-          EOF
-
+          END
       - name: Build APK
         run: gradle assembleDebug --no-daemon
-
       - name: Prepare APK
         run: cp app/build/outputs/apk/debug/app-debug.apk SavasTV.apk
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
